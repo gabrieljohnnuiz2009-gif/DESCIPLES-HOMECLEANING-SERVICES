@@ -3,11 +3,12 @@
 
   const {
     business, services, areas, areaGroups, addOns, statuses, times, demoReference,
-    priceNote, areaNote, formatMoney, estimate, samplePrice, sampleSize, durations, demoApi, adminPricing, photos,
+    priceNote, areaNote, formatMoney, estimate, samplePrice, sampleSize, durations, demoApi, adminPricing,
   } = window.SparkClean;
   // Keep the adapters in this closure after the deferred scripts finish loading.
   delete window.SparkClean;
   const app = document.querySelector('#app');
+  const photos = createPhotoTools();
   let photoPicker;
   const brandName = `${business.name} ${business.descriptor}`;
   const html = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -797,6 +798,179 @@
     if (form.id === 'admin-edit') handleAdminEdit(form);
     if (form.id === 'admin-pricing') savePricing(form);
   });
+
+  // Keep the picker in this script so a missing photo script cannot block booking.
+  // Only in-memory previews are retained. Original files never enter booking records.
+  function createPhotoTools() {
+    const maxCount = 5;
+    const maxMB = 10;
+    const formats = ['image/jpeg', 'image/png', 'image/webp'];
+    const submitted = new Map();
+
+    async function makePreview(file) {
+      // Re-encode only the visible pixels, without original filenames or camera metadata.
+      const image = await createImageBitmap(file);
+      try {
+        const scale = Math.min(1, 1440 / Math.max(image.width, image.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const context = canvas.getContext('2d');
+        context.fillStyle = 'white';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+        return URL.createObjectURL(blob);
+      } finally {
+        image.close();
+      }
+    }
+
+    function gallery(urls, editable = false) {
+      return urls.map((url, index) => `<div class="photo-item">
+        <button type="button" class="photo-view" aria-label="Enlarge cleaning photo ${index + 1}">
+          <img src="${url}" alt="Area to clean, photo ${index + 1}">
+        </button>
+        ${editable ? `<button type="button" class="photo-remove" data-remove-photo="${index}" aria-label="Remove photo ${index + 1}">×</button>` : ''}
+      </div>`).join('');
+    }
+
+    function openViewer(button) {
+      const thumbnail = button.querySelector('img');
+      const viewer = document.createElement('dialog');
+      viewer.className = 'photo-dialog';
+      viewer.setAttribute('aria-label', thumbnail.alt);
+      viewer.innerHTML = `<div><strong>${thumbnail.alt}</strong><button type="button" aria-label="Close photo">×</button></div>`;
+      viewer.append(thumbnail.cloneNode());
+      button.closest('main').append(viewer);
+      viewer.addEventListener('click', event => {
+        if (event.target === viewer || event.target.closest('button')) viewer.close();
+      });
+      viewer.addEventListener('close', () => viewer.remove(), { once: true });
+      viewer.showModal();
+    }
+
+    function pickerMarkup(cameraIcon) {
+      return `<div class="photo-field full">
+        <div class="photo-heading"><span>Photos of areas to clean <small>(optional)</small></span>
+          <span class="photo-count" role="status">0 of ${maxCount}</span>
+        </div>
+        <label class="photo-picker">
+          <input type="file" name="photos" accept="${formats.join(',')}" multiple aria-label="Add photos of areas to clean" aria-describedby="photo-limits photo-hint">
+          <span class="icon-tile">${cameraIcon}</span>
+          <span><strong>Choose photos</strong><small id="photo-limits">JPG, PNG or WebP · Up to ${maxMB} MB each</small></span>
+        </label>
+        <div class="photo-grid"></div>
+        <p class="photo-error" role="alert"></p>
+        <p id="photo-hint">For this demo, use sample photos. Previews stay in this tab and clear on reload.</p>
+      </div>`;
+    }
+
+    function mount(form, onChange) {
+      const input = form.elements.photos;
+      const submit = document.querySelector('[form="booking-form"]');
+      const counter = form.querySelector('.photo-count');
+      const grid = form.querySelector('.photo-grid');
+      const message = form.querySelector('.photo-error');
+      const selected = [];
+      let busy = false;
+
+      function refresh() {
+        counter.textContent = busy ? 'Preparing…' : `${selected.length} of ${maxCount}`;
+        input.disabled = busy || selected.length === maxCount;
+        input.closest('label').hidden = selected.length === maxCount;
+        submit.disabled = busy;
+        grid.innerHTML = gallery(selected.map(item => item.url), true);
+        onChange();
+      }
+
+      input.addEventListener('change', async () => {
+        const files = [...input.files];
+        input.value = '';
+        if (!files.length || busy) return;
+        busy = true;
+        message.textContent = '';
+        refresh();
+        const errors = new Set();
+        try {
+          // Decode one image at a time to limit peak memory on phones.
+          for (const file of files) {
+            if (!form.isConnected) break;
+            if (selected.length >= maxCount) {
+              errors.add(`Up to ${maxCount} photos fit in a booking. Remove one to add another.`);
+              break;
+            }
+            if (!formats.includes(file.type)) {
+              errors.add('Choose JPG, PNG or WebP images.');
+              continue;
+            }
+            if (file.size > maxMB * 1024 * 1024) {
+              errors.add(`Each photo must be ${maxMB} MB or smaller.`);
+              continue;
+            }
+            const key = `${file.name}/${file.size}/${file.lastModified}`;
+            if (selected.some(item => item.key === key)) {
+              errors.add('A duplicate photo was skipped.');
+              continue;
+            }
+            try {
+              const url = await makePreview(file);
+              if (form.isConnected) selected.push({ key, url });
+              else URL.revokeObjectURL(url);
+            } catch {
+              errors.add('One of the images could not be opened. Try another photo.');
+            }
+          }
+        } finally {
+          busy = false;
+          if (form.isConnected) {
+            message.textContent = [...errors].join(' ');
+            refresh();
+          }
+        }
+      });
+
+      grid.addEventListener('click', event => {
+        const remove = event.target.closest('[data-remove-photo]');
+        if (!remove) return;
+        const index = Number(remove.dataset.removePhoto);
+        const [removed] = selected.splice(index, 1);
+        URL.revokeObjectURL(removed.url);
+        message.textContent = '';
+        refresh();
+        const buttons = grid.querySelectorAll('.photo-remove');
+        (buttons[index] || buttons[index - 1] || input).focus();
+      });
+
+      return {
+        get count() { return selected.length; },
+        get busy() { return busy; },
+        attach(reference) {
+          if (selected.length) submitted.set(reference, selected.map(item => item.url));
+          selected.length = 0;
+        },
+        discard() {
+          for (const item of selected) URL.revokeObjectURL(item.url);
+          selected.length = 0;
+        },
+      };
+    }
+
+    function adminGallery(reference) {
+      const urls = submitted.get(reference);
+      if (!urls?.length) return '';
+      return `<section class="booking-photos">
+        <h3>Areas to clean (${urls.length})</h3>
+        <div class="photo-grid">${gallery(urls)}</div>
+        <small>Select a photo to enlarge it.</small>
+      </section>`;
+    }
+
+    return {
+      pickerMarkup, mount, openViewer, adminGallery,
+      countFor: reference => submitted.get(reference)?.length ?? 0,
+    };
+  }
 
   window.addEventListener('hashchange', () => {
     adminMessage = '';
