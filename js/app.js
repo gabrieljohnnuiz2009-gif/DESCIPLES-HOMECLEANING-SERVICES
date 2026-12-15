@@ -22,6 +22,7 @@
   ];
 
   const icons = {
+    size: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M9 15l6-6m-5 0h5v5"/>',
     sparkle: '<path d="M12 2.5c.9 5.3 2.2 6.6 7.5 7.5-5.3.9-6.6 2.2-7.5 7.5-.9-5.3-2.2-6.6-7.5-7.5 5.3-.9 6.6-2.2 7.5-7.5ZM19 14.5v6m-3-3h6M4.5 14.5v5m-2.5-2.5h5"/>',
     arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
     chevron: '<path d="m9 18 6-6-6-6"/>',
@@ -61,13 +62,13 @@
   };
   const link = (label, path, style = 'primary', symbol = '', params) => `<a class="button button-${style}" href="${html(href(path, params))}">${html(label)}${symbol ? icon(symbol) : ''}</a>`;
   const textLink = (label, path, params) => `<a class="text-link" href="${html(href(path, params))}">${html(label)}${icon('arrow')}</a>`;
-  const photo = (file, alt, eager = false) => `<img src="assets/${file}.webp" alt="${html(alt)}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
+  const photo = (file, alt, eager = false) => `<img src="assets/${file}.jpg" alt="${html(alt)}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`;
   const note = text => `<p class="note">${icon('info')}<span>${html(text)}</span></p>`;
   const statusClass = status => status.toLowerCase().replaceAll(' ', '-');
   const statusPill = status => `<span class="status-pill ${statusClass(status)}"><span></span>${html(status)}</span>`;
 
   function brand() {
-    return `<a class="brand" href="#/" aria-label="${html(brandName)} home"><img src="assets/mark.svg" width="42" height="42" alt=""><span><strong>${html(business.name)}</strong><small>${html(business.descriptor)}</small></span></a>`;
+    return `<a class="brand" href="#/" aria-label="${html(brandName)} home"><img src="assets/mark.svg?v=3" width="42" height="42" alt=""><span><strong>${html(business.name)}</strong><small>${html(business.descriptor)}</small></span></a>`;
   }
 
   function header(path) {
@@ -105,8 +106,8 @@
   function serviceCard(service, compact = false) {
     const titleTag = compact ? 'h3' : 'h2';
     return `<article class="service-card">
-      <div class="service-photo">${photo(service.photo, service.alt)}</div>
-      <div class="service-content"><div class="service-top"><span class="icon-tile small">${icon(service.icon)}</span></div>
+      <div class="service-photo service-${service.id}">${photo(service.photo, service.alt)}</div>
+      <div class="service-content">
       <${titleTag}>${html(service.name)}</${titleTag}><p>${html(service.description)}</p>
       ${compact ? '' : `<p class="included-label">What’s included</p><ul class="check-list">${service.includes.map(item => `<li>${icon('check')}${html(item)}</li>`).join('')}</ul>`}
       <div class="service-bottom"><div><small>Sample · 3 hours, ${sampleSize} sqm</small><strong>From ${formatMoney(samplePrice(service.id))}</strong></div>${link(compact ? 'Book Service' : 'Book This Service', '/booking', 'outline', 'arrow', { service: service.id })}</div>
@@ -119,38 +120,107 @@
     { icon: 'calendar', title: 'Flexible scheduling', text: 'Choose a preferred date and time so we know what works for you.' },
   ];
 
+  const showcase = [
+    ['home', 'A cleaning team wiping a dining table and vacuuming a sunlit living room'],
+    ['care', 'Two cleaners with cloths and a spray bottle in a kitchen'],
+    ['regular', 'A housekeeper smoothing the bedding in a bedroom'],
+  ];
+
+  function homeGallery() {
+    return `<section class="showcase" aria-label="Cleaning photos" aria-roledescription="carousel">
+      <div class="scene">
+        ${showcase.map(([file, alt], index) => `<div class="scene-frame" ${index ? 'hidden' : ''}>${photo(file, alt, !index)}</div>`).join('')}
+        <div class="gallery-controls">
+          <div class="scene-dots" aria-hidden="true">${showcase.map((_, i) => `<i class="${i ? '' : 'current'}"></i>`).join('')}</div>
+          <span class="sr-only" aria-live="polite" aria-atomic="true">Photo 1 of ${showcase.length}</span>
+          <button type="button" data-step="-1" aria-label="Previous photo">${icon('chevron')}</button>
+          <button type="button" data-step="1" aria-label="Next photo">${icon('chevron')}</button>
+        </div>
+      </div>
+      <svg class="shines" viewBox="0 0 96 96" aria-hidden="true"><path d="M48 5Q50 40 81 42Q50 45 48 80Q45 45 14 42Q45 40 48 5Z"/><path d="M79 58Q80 74 94 75Q80 76 79 92Q78 76 64 75Q78 74 79 58Z"/><path d="M15 13Q16 24 26 25Q16 26 15 37Q14 26 4 25Q14 24 15 13Z"/></svg>
+    </section>`;
+  }
+
+  function setupGallery(gallery) {
+    const scene = gallery.querySelector('.scene');
+    const frames = [...scene.querySelectorAll('.scene-frame')];
+    const dots = scene.querySelectorAll('.scene-dots i');
+    const caption = scene.querySelector('[aria-live]');
+    let index = 0;
+    function change(step) {
+      frames[index].hidden = true;
+      dots[index].classList.remove('current');
+      index = (index + step + frames.length) % frames.length;
+      frames[index].hidden = false;
+      dots[index].classList.add('current');
+      caption.textContent = `Photo ${index + 1} of ${frames.length}. ${showcase[index][1]}`;
+    }
+    scene.addEventListener('click', event => {
+      const control = event.target.closest('[data-step]');
+      if (control) change(Number(control.dataset.step));
+    });
+    scene.addEventListener('keydown', event => {
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        change(event.key === 'ArrowRight' ? 1 : -1);
+      }
+    });
+    let start;
+    scene.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' && event.isPrimary && !event.target.closest('button')) start = event.clientX;
+    });
+    scene.addEventListener('pointercancel', () => { start = null; });
+    scene.addEventListener('pointerup', event => {
+      if (start == null || !event.isPrimary) return;
+      const dx = event.clientX - start;
+      if (Math.abs(dx) > 44) change(dx > 0 ? -1 : 1);
+      start = null;
+    });
+  }
+
+  function quickEstimate() {
+    const choices = (items, name) => `<select name="${name}" required>${items.map(([id, label]) => option(id, label)).join('')}</select>${icon('down')}`;
+    return `<form id="quick-estimate" class="container quick-estimate" aria-label="Quick estimate">
+      <label>${icon('sparkle')}<span>Cleaning service</span>${choices(serviceOptions(), 'service')}</label>
+      <label>${icon('pin')}<span>Location in Bulacan</span>${choices([['', 'Select city or town'], ...activeAreas().map(area => [area.id, area.name])], 'area')}</label>
+      <label>${icon('size')}<span>Floor area</span><input name="sqm" type="number" inputmode="decimal" value="${sampleSize}" min="0.01" max="10000" step="0.01" required><small>sqm</small></label>
+      <label>${icon('clock')}<span>Duration</span>${choices(durations.map(hours => [hours, `${hours} hours`]), 'duration')}</label>
+      ${submit('Get Estimate', 'arrow')}
+    </form>`;
+  }
+
   function home() {
     const coverage = areaGroups.map(group => {
       const count = group.items.filter(item => item.enabled).length;
       const label = group.label.toLowerCase();
       return `${count} ${count === 1 ? label.replace(/ies$/, 'y') : label}`;
     }).join(' and ');
-    const trust = [['shield', 'Professional Care', 'Clear cleaning checklists'], ['tag', 'Transparent Pricing', 'See your estimate upfront'], ['calendar', 'Flexible Booking', 'Pick a date and time'], ['pin', 'Bulacan only', coverage]];
-    const steps = [['Choose your service', 'Pick the cleaning package that fits your home.'], ['Get an estimate', 'Choose a duration, then enter your floor area, location and extras.'], ['Request your schedule', 'Choose your date and time, then add photos of the areas to clean.']];
+    const steps = [['Choose your service', 'Compare what each package covers, from regular upkeep to a deep clean.'], ['Check the price', 'Select your town, floor area and duration to see an estimate.'], ['Pick a schedule', 'Choose a date and time. Add photos of any areas that need extra attention.']];
     const reviews = [
       ['Mae R.', 'Malolos City', 'The living room felt so much fresher. I also appreciated knowing what was included before booking.'],
       ['Paolo M.', 'Meycauayan City', 'Seeing the estimate upfront made it easy to plan a deep clean for our condo.'],
       ['Anna C.', 'Baliwag City', 'It was easy to choose a schedule for our move. The checklist made it clear what to prepare.'],
     ];
     return `<section class="hero"><div class="container hero-grid">
-      <div class="hero-copy"><p class="hero-label">${icon('sparkle')} PROFESSIONAL HOME CLEANING</p><h1 tabindex="-1">A Cleaner Home.<br> <span>A Better Way to Live.</span></h1>
-      <p class="hero-description">Reliable, professional, and affordable home cleaning services designed to give you more time for what matters.</p>
-      <div class="button-row">${link('Book a Cleaning', '/booking', 'primary', 'arrow')}${link('Explore Our Services', '/services', 'outline')}</div>
-      <a class="hero-location" href="#/service-areas">${icon('pin')} Explore our Bulacan service areas ${icon('chevron')}</a></div>
-      <figure class="hero-visual">${photo('hero', 'A professional cleaner wipes down a coffee table in a bright living room', true)}<figcaption><span class="icon-tile">${icon('home')}</span><span><strong>Care for every kind of home</strong><small>Houses, condos &amp; apartments</small></span></figcaption></figure>
-      </div></section>
-      <div class="trust-strip"><div class="container trust-grid">${trust.map(([symbol, title, copy]) => `<div class="trust-item"><span class="icon-tile">${icon(symbol)}</span><div><strong>${title}</strong><small>${copy}</small></div></div>`).join('')}</div></div>
+      <div class="hero-copy">
+        <a class="hero-label" href="#/service-areas">${icon('pin')} Serving Bulacan only ${icon('chevron')}</a>
+        <h1 tabindex="-1">A cleaner home.<br> <span>More time <em>for you.<svg viewBox="0 0 220 24" preserveAspectRatio="none" aria-hidden="true"><path d="M3 17Q80 -2 210 5Q225 7 213 12Q102 8 9 24Q3 24 3 17Z"/></svg></em></span></h1>
+        <p class="hero-description">From regular upkeep to deep cleaning, find the right service for your house, condo or apartment in Bulacan.</p>
+        <div class="button-row">${link('Book a Cleaning', '/booking', 'primary', 'arrow')}${link('Explore Services', '/services', 'outline')}</div>
+      </div>
+      ${homeGallery()}
+      </div>${quickEstimate()}</section>
       <section class="section home-services"><div class="container">
-        <div class="heading-row">${sectionHeading('CLEANING SERVICES', 'Find the right clean for your home.', 'From routine upkeep to a full reset, choose the amount of care your space needs.')}${link('View All Services', '/services', 'outline', 'arrow')}</div>
+        <div class="heading-row">${sectionHeading('OUR SERVICES', 'Cleaning for every need') }${textLink('View all services', '/services')}</div>
         <div class="card-grid three">${services.slice(0, 3).map(service => serviceCard(service, true)).join('')}</div>
       </div></section>
-      <section class="section soft-section"><div class="container split-section"><div class="feature-photo">${photo('premium', 'A bright and neatly prepared bedroom with white linens')}</div><div>
-        ${sectionHeading(`WHY CHOOSE ${business.name.toUpperCase()}`, 'A simpler way to take care of home.', `${brandName} helps households find a cleaning plan that fits their space, schedule and budget.`)}
+      <section class="section soft-section"><div class="container split-section"><div class="feature-photo">${photo('care', showcase[1][1])}</div><div>
+        ${sectionHeading(`WHY CHOOSE ${business.name.toUpperCase()}`, 'Care that fits your home', `We serve ${coverage} in Bulacan. Tell us which rooms need attention and choose a three- or six-hour visit.`)}
         <div class="benefit-list">${benefits.map(item => `<div><span class="icon-tile">${icon(item.icon)}</span><div><h3>${item.title}</h3><p>${item.text}</p></div></div>`).join('')}</div>
         ${textLink('Get to know us', '/about')}
       </div></div></section>
-      <section class="section"><div class="container"><div class="center-heading">${sectionHeading('HOW IT WORKS', 'A clean home in three steps.')}</div><ol class="steps-grid">${steps.map(([title, copy], index) => `<li><span class="step-number">${index + 1}</span><h3>${title}</h3><p>${copy}</p></li>`).join('')}</ol></div></section>
-      <section class="section soft-section"><div class="container"><div class="center-heading">${sectionHeading('DEMO TESTIMONIALS', 'What a clean can feel like.', 'Fictional reviews for this website demonstration.')}</div><div class="card-grid three">${reviews.map(([name, city, quote]) => `<figure class="review-card"><span class="stars" aria-label="Sample rating of 5 out of 5">★★★★★</span><blockquote>“${quote}”</blockquote><figcaption><span class="initial">${name[0]}</span><span><strong>${name}</strong><small>${city} · Sample review</small></span></figcaption></figure>`).join('')}</div></div></section>
+      <section class="section"><div class="container"><div class="center-heading">${sectionHeading('HOW IT WORKS', 'A clean home in three steps')}</div><ol class="steps-grid">${steps.map(([title, copy], index) => `<li><span class="step-number">${index + 1}</span><h3>${title}</h3><p>${copy}</p></li>`).join('')}</ol></div></section>
+      <section class="section soft-section"><div class="container"><div class="center-heading">${sectionHeading('DEMO TESTIMONIALS', 'What a clean can feel like', 'Fictional reviews for this website demonstration.')}</div><div class="card-grid three">${reviews.map(([name, city, quote]) => `<figure class="review-card"><span class="stars" aria-label="Sample rating of 5 out of 5">★★★★★</span><blockquote>“${quote}”</blockquote><figcaption><span class="initial">${name[0]}</span><span><strong>${name}</strong><small>${city} · Sample review</small></span></figcaption></figure>`).join('')}</div></div></section>
       ${callToAction()}`;
   }
 
@@ -159,7 +229,7 @@
       <section class="section"><div class="container split-section"><div>
         ${sectionHeading('OUR APPROACH', 'More time for the things that matter.', `A well-kept home takes time. ${business.name} makes it easier to choose the right cleaning service, understand what’s included, and plan your visit.`)}
         <div class="two-columns about-points"><div><h3>Our mission</h3><p>Make professional home cleaning straightforward, with clear scopes, accessible pricing and flexible booking.</p></div><div><h3>Our vision</h3><p>Be a dependable home-care partner for Bulacan households at every stage of life.</p></div></div>
-      </div><div class="feature-photo">${photo('hero', 'A cleaner carefully wipes down a coffee table in a condo living room')}</div></div></section>
+      </div><div class="feature-photo team-photo">${photo('team', 'A group in blue cleaning aprons with a vacuum, mop and cleaning supplies', true)}</div></div></section>
       <section class="section soft-section"><div class="container">${sectionHeading('OUR VALUES', 'What you can expect from us.')}
         <div class="card-grid three">${[['heart','Respect for your space','We take care around personal belongings and follow the access instructions you share.'], ['shield','Care in the details','A clear checklist sets expectations before your visit and guides how each room is cleaned.'], ['message','Straightforward communication','You can review package details and your estimated package price, then ask us about anything that needs clarification.']].map(([symbol, title, copy]) => `<article class="info-card"><span class="icon-tile">${icon(symbol)}</span><h3>${title}</h3><p>${copy}</p></article>`).join('')}</div>
       </div></section>${callToAction()}`;
@@ -639,6 +709,8 @@
       app.innerHTML = `${header(path)}<main id="main-content" tabindex="-1">${view(params)}</main>${footer()}`;
       document.title = path === '/' ? `${brandName} | Professional Home Cleaning` : `${title} | ${brandName}`;
     }
+    const gallery = app.querySelector('.showcase');
+    if (gallery) setupGallery(gallery);
     const quote = app.querySelector('[data-quote-form]');
     if (quote?.id === 'booking-form') photoPicker = photos.mount(quote, () => updateQuote(quote));
     if (quote) updateQuote(quote);
@@ -738,12 +810,15 @@
     const photoButton = event.target.closest('.photo-view');
     if (photoButton) photos.openViewer(photoButton);
     const menu = event.target.closest('.menu-toggle');
-    if (menu) setMenu(menu, menu.getAttribute('aria-expanded') !== 'true');
-    if (event.target.closest('.main-nav a')) {
+    if (menu) {
+      setMenu(menu, menu.getAttribute('aria-expanded') !== 'true');
+      return;
+    }
+    if (event.target.closest('.main-nav a') || !event.target.closest('.site-header')) {
       const openMenu = app.querySelector('.menu-toggle[aria-expanded="true"]');
       if (openMenu) {
         setMenu(openMenu, false);
-        if (event.target.closest('a').hash === location.hash) app.querySelector('h1')?.focus();
+        if (event.target.closest('a')?.hash === location.hash) app.querySelector('h1')?.focus();
       }
     }
     if (event.target.closest('[data-sample-reference]')) showTracking(document.querySelector('#tracking-form'), demoReference);
@@ -783,6 +858,10 @@
   document.addEventListener('submit', event => {
     const form = event.target;
     event.preventDefault();
+    if (form.id === 'quick-estimate') {
+      location.hash = href('/pricing', Object.fromEntries(new FormData(form)));
+      return;
+    }
     if (form.id === 'booking-form') handleBooking(form);
     if (form.id === 'contact-form') handleContact(form);
     if (form.id === 'tracking-form') showTracking(form, form.elements.reference.value);
